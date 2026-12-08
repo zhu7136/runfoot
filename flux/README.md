@@ -37,9 +37,14 @@ counts are reported alongside survivor-conditioned speed/posture statistics.
 
 ## Delivery
 
-`gm-run limmm/flux/bootstrap.py` takes a fixed expected commit, a hashed private
-input archive URL, and a single-object signed output PUT URL. Runtime-specific
-URLs are not documented or committed. No broad W&B key or GitHub token is sent
+`gm-run runfoot/flux/bootstrap.py --transfer-file flux/transfer.json --expected-commit COMMIT`
+keeps the startup command below Flux's 500-character limit. Flux task parameters
+replace the empty `flux/transfer.json` template privately with the hashed input
+archive URL and single-object signed output PUT URL/headers before startup.
+The coordinator reads back the private parameters before starting the task.
+Runtime-specific URLs are never committed. No broad W&B key or GitHub token is sent
 to the worker. The final archive contains JSON events, update metrics, paired
 evaluations, checkpoint, and completion metadata. The coordinator must read it
-back and verify the checkpoint hash before claiming success.
+back and verify the checkpoint hash before claiming success. W&B requires the
+coordinator's supported file-finalization notification after the worker's PUT;
+the worker does not receive the account credential for that notification.

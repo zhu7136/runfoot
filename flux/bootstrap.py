@@ -1,6 +1,6 @@
 """Flux gm-run entrypoint: hard-capped worker; no broad service credentials.
 
-Only two short-lived, single-object signed URLs are supplied as command args.
+Only two short-lived, single-object signed URLs are supplied as private task parameters.
 They are never logged. No arbitrary commands from the downloaded input bundle.
 """
 import argparse,hashlib,json,os,signal,subprocess,sys,tarfile,time,urllib.request
@@ -16,13 +16,27 @@ def event(name,**kw): print(json.dumps({'event':name,'elapsed_s':round(time.time
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument('--input-url',required=True)
-    p.add_argument('--input-sha256',required=True)
-    p.add_argument('--output-url',required=True)
-    p.add_argument('--output-headers-b64',required=True)
+    p.add_argument('--input-url')
+    p.add_argument('--input-sha256')
+    p.add_argument('--output-url')
+    p.add_argument('--output-headers-b64')
+    p.add_argument('--transfer-file',help='Private Flux parameter file, relative to this repository root')
     p.add_argument('--expected-commit',required=True)
     a=p.parse_args()
     import base64
+    if a.transfer_file:
+        path=(ROOT/a.transfer_file).resolve()
+        if ROOT.resolve() not in path.parents: raise RuntimeError('Transfer file must be inside repository')
+        transfer=json.loads(path.read_text())
+        if set(transfer)!={'input_url','input_sha256','output_url','output_headers'}:
+            raise RuntimeError('Unexpected transfer file schema')
+        a.input_url=transfer['input_url'];a.input_sha256=transfer['input_sha256']
+        a.output_url=transfer['output_url']
+        a.output_headers_b64=base64.urlsafe_b64encode(json.dumps(transfer['output_headers']).encode()).decode()
+    if not all([a.input_url,a.input_sha256,a.output_url,a.output_headers_b64]):
+        raise RuntimeError('Missing private transfer configuration')
+    if not (a.input_url.startswith('https://') and a.output_url.startswith('https://')):
+        raise RuntimeError('HTTPS file-scoped transfers required')
     headers=json.loads(base64.urlsafe_b64decode(a.output_headers_b64).decode())
     if any(k.lower() in ['authorization','x-api-key'] for k in headers):
         raise RuntimeError('Broad authentication header not allowed in signed-URL transfer')
