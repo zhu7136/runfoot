@@ -1,0 +1,18 @@
+{
+  "archive": "pilot-inputs.tar.gz",
+  "bytes": 72073778,
+  "parts": [
+    {
+      "bytes": 50331648,
+      "name": "part-000.bin",
+      "sha256": "a125e6466e1f55d74fbb1c97d512f29ecf6327fb85b62ab8078598b322b5a923"
+    },
+    {
+      "bytes": 21742130,
+      "name": "part-001.bin",
+      "sha256": "197a4e5ea809d562268b4d37c860b8a776dea124edee2136f684f89e06fadb75"
+    }
+  ],
+  "sha256": "3c17260db38b9895f5fdc1fd2ecd17b8cb2937e120b1e3d2176a915b7221e72b",
+  "version": 1
+}
