@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'flux'),str(ROOT/'scripts/rsl_rl'),str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib')]
 OUT=ROOT/'outputs/feet10500'
-OUT.mkdir(parents=True,exist_ok=True)
 
 def event(name,**kw):
     record={'event':name,'time':time.time(),**kw}
@@ -17,8 +16,11 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--input-dir',required=True)
 parser.add_argument('--worker-deadline',required=True,type=float)
 parser.add_argument('--num-envs',default=4096,type=int,choices=[4096])
+parser.add_argument('--output-dir',type=Path,default=OUT)
 AppLauncher.add_app_launcher_args(parser)
 args=parser.parse_args()
+OUT=args.output_dir.resolve()
+OUT.mkdir(parents=True,exist_ok=True)
 app=AppLauncher(args).app
 event('simulator_initialized')
 
