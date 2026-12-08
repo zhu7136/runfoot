@@ -36,7 +36,42 @@ Contact statistics are sampled at the control step (nominally 10 ms), not at
 MuJoCo's earlier 1 ms diagnostic rate, and can miss brief impacts. Survivor
 counts are reported alongside survivor-conditioned speed/posture statistics.
 
-## Delivery
+## Current personal-storage entrypoint (configuration prepared, not GPU-validated)
+
+Use the repository root consistently for installation and entrypoint selection:
+
+- Proposed Flux `mainWorkDir`: `runfoot`.
+- Proposed `mainCodeUri`: `runfoot/train_feet10500.py`.
+- Proposed `mainCodeName`: `train_feet10500.py`.
+- `personalDataPath`: `/personal`, only on the user's selected mount-capable resource.
+- Command: `gm-run runfoot/train_feet10500.py --expected-commit COMMIT --task-id TASK_ID --num-envs 4096`.
+
+The root launcher resolves the personal bootstrap by its own absolute location;
+it does not depend on Python's current working directory. The task's startup
+command still follows Flux's documented clone-directory prefix. Its actual
+`gm-run` behavior remains a worker-side check, not a CPU-test claim.
+
+Root `setup.py` explicitly discovers only `limx_rl_forge` and bundled `rsl_rl`.
+It imports no simulator, declares no automatic runtime dependency installation,
+and excludes inputs, checkpoints, robot assets and output files from the wheel.
+The selected Isaac image must provide runtime dependencies; this patch neither
+installs nor upgrades Torch, CUDA or Isaac. Training still uses the original
+source paths via the personal bootstrap's explicit `PYTHONPATH`.
+
+Input: `/personal/pilot-inputs.tar.gz`, exact SHA256 and all inner files verified
+before simulator initialization. Output: `/personal/feet10500/TASK_ID/`, a new
+task-specific directory that must not already exist. The original archive and
+checkpoint are never overwritten. File writes are closed for platform writeback;
+successful local writes alone do not prove remote persistence.
+
+`python flux/test_startup_packaging.py` checks CPU packaging and launcher paths.
+Use offline `--no-build-isolation --no-deps` when testing installation; do not
+resolve or upgrade the GPU environment as part of a packaging check.
+
+This prepares a future task configuration only. It does not change task640's
+historical configuration, start/restart compute, or establish why that task failed.
+
+## Legacy Git-shard delivery (not the current personal-storage task)
 
 `gm-run runfoot/flux/git_bootstrap.py --expected-commit COMMIT --manifest-sha SHA256 --task-id TASK_ID --num-envs 4096`
 keeps the startup command below Flux's 500-character limit. The worker validates
