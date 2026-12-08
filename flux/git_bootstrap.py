@@ -18,6 +18,7 @@ def main():
     p.add_argument('--expected-commit',required=True)
     p.add_argument('--manifest-sha',required=True)
     p.add_argument('--task-id',required=True)
+    p.add_argument('--num-envs',type=int,choices=[4096],default=4096)
     a=p.parse_args()
     OUT.mkdir(parents=True,exist_ok=False)
     child=None;success=False
@@ -28,7 +29,7 @@ def main():
     try:
         revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True,timeout=10).strip()
         if revision!=a.expected_commit: raise RuntimeError('Source revision mismatch')
-        event('preflight',revision=revision,hard_seconds=2400,training_max_seconds=1500,max_updates=500)
+        event('preflight',revision=revision,num_envs=a.num_envs,hard_seconds=2400,training_max_seconds=1500,max_updates=500)
         archive=ROOT/'reconstructed-inputs.tar.gz'
         manifest=reconstruct(ROOT/'flux/inputs/feet10500',a.manifest_sha,archive)
         inputs=ROOT/'verified-inputs';inputs.mkdir(exist_ok=False)
@@ -60,7 +61,7 @@ def main():
         env.update(PYTHONUNBUFFERED='1',WANDB_MODE='disabled',ACCEPT_EULA='Y',PRIVACY_CONSENT='N')
         env['PYTHONPATH']=os.pathsep.join([str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib'),str(ROOT/'flux'),env.get('PYTHONPATH','')])
         command=[launcher,str(ROOT/'flux/pilot.py'),'--input-dir',str(inputs),'--worker-deadline',str(DEADLINE),
-                 '--num-envs','256','--headless','--device','cuda:0']
+                 '--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
         log=OUT/'worker.log'
         with log.open('x') as stream:
             child=subprocess.Popen(command,cwd=ROOT,env=env,stdout=stream,stderr=subprocess.STDOUT,start_new_session=True)
@@ -84,7 +85,7 @@ def main():
             mirror()
         success=child.returncode==0 and (OUT/'completion.json').is_file()
         (OUT/'worker-status.json').write_text(json.dumps({'child_exit_code':child.returncode,'elapsed_s':time.time()-START,
-            'revision':revision,'task_id':a.task_id,'worker_hard_seconds':2400,'gpu_count':1,'success':success},indent=2))
+            'revision':revision,'task_id':a.task_id,'num_envs':a.num_envs,'worker_hard_seconds':2400,'gpu_count':1,'success':success},indent=2))
         event('training_process_exited',exit_code=child.returncode,success=success)
     except Exception as exc:
         event('bootstrap_failed',error_type=type(exc).__name__)

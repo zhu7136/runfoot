@@ -10,7 +10,7 @@ signed URLs are included.
 ## Bounds
 
 - Simulator only. No hardware SDK or robot network connection.
-- One GPU, 256 parallel environments, maximum 500 PPO updates or 1,500 s of
+- One GPU, 4096 parallel environments, maximum 500 PPO updates or 1,500 s of
   training, whichever occurs first. Entire bootstrap hard deadline 2,400 s.
 - Initialization watchdog 600 s; termination and result upload time reserved.
 - No automatic GPU retries. A failed preflight ends this task.
@@ -38,10 +38,14 @@ counts are reported alongside survivor-conditioned speed/posture statistics.
 
 ## Delivery
 
-`gm-run runfoot/flux/git_bootstrap.py --expected-commit COMMIT --manifest-sha SHA256 --task-id TASK_ID`
+`gm-run runfoot/flux/git_bootstrap.py --expected-commit COMMIT --manifest-sha SHA256 --task-id TASK_ID --num-envs 4096`
 keeps the startup command below Flux's 500-character limit. The worker validates
 the pinned shard manifest, each part, full input archive, and every inner file
 before simulator startup. The historical private-parameter bootstrap is unused.
+Both active bootstrap and training parsers accept only 4096 environments;
+there is no automatic reduction on memory or runtime errors. Restoring the
+original 4096 environments gives 131072 rollout samples at 32 steps per
+environment. Wall-time caps still take priority over completing 500 updates.
 
 Results use a credential-free chunked stream in the private platform full log.
 Only the final resumable checkpoint (or latest checkpoint on partial failure),

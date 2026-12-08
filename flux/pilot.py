@@ -16,7 +16,7 @@ from isaaclab.app import AppLauncher
 parser=argparse.ArgumentParser()
 parser.add_argument('--input-dir',required=True)
 parser.add_argument('--worker-deadline',required=True,type=float)
-parser.add_argument('--num-envs',default=256,type=int)
+parser.add_argument('--num-envs',default=4096,type=int,choices=[4096])
 AppLauncher.add_app_launcher_args(parser)
 args=parser.parse_args()
 app=AppLauncher(args).app
@@ -248,7 +248,7 @@ try:
     command.reset()
     runner.train_deadline=min(time.time()+1500,args.worker_deadline-300)
     if runner.train_deadline-time.time()<90: raise RuntimeError('No meaningful training time left after preflight')
-    event('training_started',max_updates=500,soft_deadline=runner.train_deadline)
+    event('training_started',num_envs=args.num_envs,max_updates=500,soft_deadline=runner.train_deadline)
     try: runner.learn(num_learning_iterations=500,init_at_random_ep_len=True)
     except StopPilot: event('training_soft_deadline_reached')
     runner.save(str(OUT/'final_checkpoint.pt'))
