@@ -45,17 +45,19 @@ cfg=load_cfg_from_registry(task,'env_cfg_entry_point')
 agent=load_cfg_from_registry(task,'rsl_rl_cfg_entry_point')
 original=json.loads((Path(args.input_dir)/'baseline-config.json').read_text())
 
-def canonical(v):
-    if callable(v): return v.__module__+'.'+v.__name__
-    if isinstance(v,dict): return {k:canonical(x) for k,x in v.items()}
-    if isinstance(v,(list,tuple)): return [canonical(x) for x in v]
-    if isinstance(v,str): return v.replace(':','.')
-    return v
+from config_compare import canonical, differences, count_native_slices
 
 # Guard the original policy interface before constructing the simulator scene.
 for section in ['actions','observations']:
-    if canonical(getattr(cfg,section).to_dict())!=canonical(original['env_cfg'][section]):
+    actual_section=getattr(cfg,section).to_dict()
+    expected_section=original['env_cfg'][section]
+    delta=differences(actual_section,expected_section,section)
+    event('config_guard_checked',section=section,passed=not delta,difference_count=len(delta),
+          normalized_slice_count=count_native_slices(actual_section))
+    if delta:
+        for difference in delta[:32]: event('config_guard_difference',section=section,**difference)
         raise RuntimeError('Original '+section+' differs from captured training config')
+event('policy_interface_verified')
 assert list(cfg.commands.base_velocity.ranges.lin_vel_x)==[-0.5,2.5]
 assert cfg.scene.robot.spawn.articulation_props.enabled_self_collisions
 cfg.scene.num_envs=args.num_envs
