@@ -1,7 +1,7 @@
 """Bounded simulator-only fine-tuning. Invoked by bootstrap.py, never on hardware."""
 import argparse,copy,hashlib,json,os,sys,time
 from pathlib import Path
-from runtime_diagnostics import RuntimeDiagnostics, enable_fault_diagnostics
+from runtime_diagnostics import RuntimeDiagnostics, enable_fault_diagnostics, capture_active_exception
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'flux'),str(ROOT/'scripts/rsl_rl'),str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib')]
@@ -190,13 +190,21 @@ def evaluate(label):
         for speed in [2.5,2.85,3.25]:
             if time.time()>args.worker_deadline-140: raise RuntimeError('Insufficient deadline reserve for evaluation')
             _diagnostics.mark('evaluation_speed_begin',phase=label,command_mps=speed)
+            _diagnostics.mark('evaluation_torch_seed_begin',phase=label,command_mps=speed)
             torch.manual_seed(4242)
+            _diagnostics.mark('evaluation_torch_seed_complete',phase=label,command_mps=speed)
+            _diagnostics.mark('evaluation_env_seed_begin',phase=label,command_mps=speed)
             env.seed(4242)
+            _diagnostics.mark('evaluation_env_seed_complete',phase=label,command_mps=speed)
+            _diagnostics.mark('evaluation_reset_begin',phase=label,command_mps=speed)
             observation,_=wrapped.reset()
+            _diagnostics.mark('evaluation_reset_complete',phase=label,command_mps=speed)
+            _diagnostics.mark('evaluation_buffers_begin',phase=label,command_mps=speed)
             active=torch.ones(args.num_envs,dtype=torch.bool,device=env.device)
             last=torch.zeros_like(active)
             count=0; contact_samples=0; survived=0; vx=0.; tilt=0.; tilt_sq=0.; height=0.; height_sq=0.; min_gap=100.; n=0
             dt=env.step_dt
+            _diagnostics.mark('evaluation_buffers_complete',phase=label,command_mps=speed)
             # Eight-second ramp plus ten-second measurement; flat-terrain scene is unchanged.
             for i in range(round(18/dt)):
                 _diagnostics.heartbeat('evaluation_progress',phase=label,command_mps=speed,control_step=i,simulation_seconds=i*dt)
@@ -240,6 +248,7 @@ def evaluate(label):
             with (OUT/'evaluations.jsonl').open('a') as f: f.write(json.dumps(row)+'\n')
             event('evaluation_completed',**row)
     finally:
+        capture_active_exception(event,OUT,scope='evaluation_before_restore')
         env.event_manager._mode_term_cfgs['interval']=saved_events
         _diagnostics.mark('evaluation_scope_exit',phase=label)
     return results
@@ -268,6 +277,7 @@ try:
     (OUT/'completion.json').write_text(json.dumps(completion,indent=2))
     event('pilot_completed',**completion)
 finally:
+    capture_active_exception(event,OUT,scope='pilot_before_simulator_close')
     _diagnostics.mark('simulator_closing')
     raw.close()
     app.close()

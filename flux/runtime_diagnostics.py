@@ -1,12 +1,15 @@
 """Bounded diagnostics for our own worker; no host/container introspection."""
 import faulthandler
+import base64
 import json
 import math
+import os
 import re
 import resource
 import signal
 import sys
 import time
+import traceback
 
 ERROR_LINE = re.compile(r'Traceback|Error:|Exception:|File "|Fatal Python error|Segmentation fault|Aborted|core dumped|CUDA error|out of memory|^Killed\b', re.I)
 
@@ -34,6 +37,58 @@ def safe_emit(emit, name, **fields):
             print(json.dumps({'event': 'diagnostic_emit_failed', 'error_type': type(exc).__name__}), flush=True)
         except Exception:
             pass
+
+
+def capture_active_exception(emit, output_dir, *, scope):
+    """Save the pending exception BEFORE cleanup can exit or replace it.
+
+    Call from a finally block. No exception is consumed or re-raised here;
+    the caller's original control flow remains in charge. Output is redacted
+    and bounded; a file-write failure still leaves a structured log fallback.
+    """
+    kind, exc, tb = sys.exc_info()
+    if kind is None:
+        return False
+    try:
+        rendered = redact(''.join(traceback.format_exception(kind, exc, tb)))
+        encoded = rendered.encode('utf-8', errors='replace')
+        truncated = len(encoded) > 65536
+        rendered = encoded[:65536].decode('utf-8', errors='ignore')
+        # Encode AFTER redaction: LogMirror redacts every event again. Splitting
+        # a redacted marker across text chunks would corrupt reconstruction.
+        # Base64 also bounds JSON size for non-BMP exception messages.
+        wire = base64.b64encode(rendered.encode('utf-8')).decode('ascii')
+        chunks = [wire[i:i + 1000] for i in range(0, len(wire), 1000)]
+        record = {'scope': scope, 'exception_type': kind.__name__,
+                  'traceback': rendered, 'traceback_truncated': truncated,
+                  'time': time.time()}
+        file_written = False
+        try:
+            # OUT already exists; do not create directories or inspect the host.
+            with (output_dir / 'exception_details.jsonl').open('a', encoding='utf-8') as stream:
+                stream.write(json.dumps(record) + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            file_written = True
+        except Exception as failure:
+            safe_emit(emit, 'exception_receipt_write_failed', scope=scope,
+                      error_type=type(failure).__name__)
+        safe_emit(emit, 'pilot_exception', scope=scope, exception_type=kind.__name__,
+                  traceback_chunks=len(chunks), traceback_truncated=truncated,
+                  receipt_file_written=file_written)
+        for index, chunk in enumerate(chunks):
+            safe_emit(emit, 'pilot_exception_traceback', scope=scope,
+                      chunk_index=index, encoding='base64-utf8', text=chunk)
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except Exception:
+                pass
+        return True
+    except Exception as failure:
+        safe_emit(emit, 'exception_capture_failed', scope=scope,
+                  error_type=type(failure).__name__)
+        return False
 
 
 def enable_fault_diagnostics(emit):
