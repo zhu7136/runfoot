@@ -82,24 +82,15 @@ env._feet_safety_ids=ids
 env._feet_safety_scale=0.0
 
 # Measure a conservative local collision envelope from the ACTUAL loaded USD.
+from foot_geometry import collision_envelope
 stage=omni.usd.get_context().get_stage()
-cache=UsdGeom.BBoxCache(Usd.TimeCode.Default(),[UsdGeom.Tokens.default_,UsdGeom.Tokens.proxy,UsdGeom.Tokens.render])
 offsets=[]; sizes=[]
 for name in ['left_ankle_roll_link','right_ankle_roll_link']:
     matches=[p for p in stage.Traverse() if p.GetName()==name and '/env_0/' in str(p.GetPath()) and p.HasAPI(UsdPhysics.RigidBodyAPI)]
     if len(matches)!=1: raise RuntimeError('USD foot rigid body mapping not unique')
-    link=matches[0]; bounds=[]
-    for p in Usd.PrimRange(link):
-        if p.HasAPI(UsdPhysics.CollisionAPI) and UsdGeom.Boundable(p):
-            r=cache.ComputeRelativeBound(p,link).ComputeAlignedRange()
-            if not r.IsEmpty(): bounds.append((list(r.GetMin()),list(r.GetMax())))
-    if not bounds: raise RuntimeError('No foot collision geometry found')
-    lo=torch.tensor([a for a,b in bounds]).amin(0)
-    hi=torch.tensor([b for a,b in bounds]).amax(0)
-    full=hi-lo
-    if not (0.15<float(full[0])<0.4 and 0.05<float(full[1])<0.2 and 0.005<float(full[2])<0.15):
-        raise RuntimeError('Unexpected foot envelope, refusing guessed geometry')
-    offsets.append(((lo+hi)/2).tolist()); sizes.append((full/2).tolist())
+    envelope=collision_envelope(matches[0])
+    event('foot_collision_geometry_read',foot=name,**envelope)
+    offsets.append(envelope['offset']); sizes.append(envelope['half_size'])
 env._feet_safety_offsets=torch.tensor(offsets,device=env.device)
 env._feet_safety_half_sizes=torch.tensor(sizes,device=env.device)
 event('collision_envelopes_verified',offsets=offsets,half_sizes=sizes,proxy='USD-local AABB envelope, not exact mesh distance')
