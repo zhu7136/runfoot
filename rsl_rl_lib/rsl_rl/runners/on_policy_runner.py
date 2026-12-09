@@ -203,7 +203,9 @@ class OnPolicyRunner:
 
             start = time.time()
             # Rollout
-            with torch.inference_mode():
+            # Keep mutable environment caches writable after rollout (reset/evaluation).
+            # Only collection/returns are no-grad; the policy update below keeps gradients.
+            with torch.no_grad():
                 for _ in range(self.num_steps_per_env):
                     # Sample actions
                     actions = self.alg.act(obs, privileged_obs)

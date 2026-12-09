@@ -214,7 +214,9 @@ def evaluate(label):
                 command.time_left[:]=1000.
                 if hasattr(command,'is_heading_env'): command.is_heading_env[:]=False
                 if hasattr(command,'is_standing_env'): command.is_standing_env[:]=False
-                with torch.inference_mode():
+                # Isaac keeps mutable simulation caches across step/reset boundaries.
+                # Disable autograd without turning those caches into inference tensors.
+                with torch.no_grad():
                     actions=runner.alg.policy.act_inference(observation)
                     # Capture the PRE-reset state, because ManagerBasedRLEnv resets terminated envs in step().
                     observation,_,dones,_=wrapped.step(actions)
