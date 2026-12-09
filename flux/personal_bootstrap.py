@@ -5,6 +5,9 @@ local write is not proof that platform writeback has completed.
 """
 import argparse,hashlib,json,os,re,signal,subprocess,sys,tarfile,time
 from pathlib import Path
+from runtime_diagnostics import (RuntimeDiagnostics, LogMirror, WorkerInterrupted,
+    enable_fault_diagnostics, install_worker_signal_handlers,
+    restore_worker_signal_handlers, child_exit_details)
 
 ROOT=Path(__file__).resolve().parents[1]
 INPUT=Path('/personal/pilot-inputs.tar.gz')
@@ -68,6 +71,9 @@ def main():
             json.dump({'task_id':a.task_id,'num_envs':a.num_envs,'gpu_count':1,'worker_hard_seconds':2400,
                        'elapsed_s':round(time.time()-START,2),**kw},f,indent=2)
     child=None;success=False
+    diagnostics=RuntimeDiagnostics(event)
+    enable_fault_diagnostics(event)
+    previous_signal_handlers=install_worker_signal_handlers(event)
     def hard_stop(signum,frame):
         if child is not None and child.poll() is None: os.killpg(child.pid,signal.SIGKILL)
         status(success=False,stage='worker_hard_deadline')
@@ -104,13 +110,11 @@ def main():
         env['PYTHONPATH']=os.pathsep.join([str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib'),str(ROOT/'flux'),env.get('PYTHONPATH','')])
         command=[launcher,'-u',str(ROOT/'flux/pilot.py'),'--input-dir',str(inputs),'--output-dir',str(out),
                  '--worker-deadline',str(DEADLINE),'--num-envs',str(a.num_envs),'--headless','--device','cuda:0']
-        log=out/'worker.log';ready=False;offset=0
-        def mirror():
-            nonlocal ready,offset
-            with log.open() as f: f.seek(offset);text=f.read();offset=f.tell()
-            if '"event": "checkpoint_loaded"' in text: ready=True
-            for line in text.splitlines():
-                if line.startswith('{"event":'): print(line[:5000],flush=True)
+        log=out/'worker.log';ready=False
+        log_mirror=LogMirror(log,event)
+        def mirror(final=False):
+            nonlocal ready
+            ready=log_mirror.poll(final=final) or ready
         status(success=False,stage='initializing_simulator')
         event('training_child_starting',num_envs=a.num_envs,device='cuda:0')
         with log.open('x') as f:
@@ -118,6 +122,7 @@ def main():
             phase='child_execution'
             while child.poll() is None:
                 mirror();now=time.time()
+                diagnostics.heartbeat('child_execution',checkpoint_loaded=ready,child_running=True)
                 if now>DEADLINE-120 or (not ready and now>START+600):
                     event('child_watchdog',stage='worker_reserve' if ready else 'initialization_timeout')
                     os.killpg(child.pid,signal.SIGTERM)
@@ -125,13 +130,16 @@ def main():
                     except subprocess.TimeoutExpired: os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
                     break
                 time.sleep(2)
-            mirror()
+            mirror(final=True)
+        event('child_exit_observed',**child_exit_details(child.returncode))
         success=child.returncode==0 and (out/'completion.json').is_file()
         if hashlib.sha256(INPUT.read_bytes()).hexdigest()!=ARCHIVE_SHA: raise RuntimeError('Original input changed')
         status(success=success,stage='completed' if success else 'child_failed',child_exit_code=child.returncode,revision=revision)
         event('training_process_exited',exit_code=child.returncode,success=success)
-    except Exception as exc:
+    except (Exception,WorkerInterrupted) as exc:
         if child is not None and child.poll() is None: os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
+        if child is not None and child.returncode is not None:
+            event('child_exit_observed',observation='exception_cleanup',**child_exit_details(child.returncode))
         # Only our own narrow error message, not arbitrary environment/SDK dumps.
         message=str(exc) if isinstance(exc,RuntimeError) else 'See local worker.log; '+type(exc).__name__
         event('bootstrap_failed',failed_phase=phase,error_type=type(exc).__name__,message=message)
@@ -144,6 +152,7 @@ def main():
                 event('diagnostic_write_failed',error_type=type(write_exc).__name__)
     finally:
         signal.alarm(0)
+        restore_worker_signal_handlers(previous_signal_handlers)
         event('output_files_closed',output=str(out) if out is not None else None,platform_writeback_verified=False)
     return 0 if success else 1
 

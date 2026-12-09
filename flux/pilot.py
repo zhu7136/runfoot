@@ -1,6 +1,7 @@
 """Bounded simulator-only fine-tuning. Invoked by bootstrap.py, never on hardware."""
 import argparse,copy,hashlib,json,os,sys,time
 from pathlib import Path
+from runtime_diagnostics import RuntimeDiagnostics, enable_fault_diagnostics
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'flux'),str(ROOT/'scripts/rsl_rl'),str(ROOT/'source/limx_rl_forge'),str(ROOT/'rsl_rl_lib')]
@@ -21,11 +22,15 @@ AppLauncher.add_app_launcher_args(parser)
 args=parser.parse_args()
 OUT=args.output_dir.resolve()
 OUT.mkdir(parents=True,exist_ok=True)
+_diagnostics=RuntimeDiagnostics(event)
+enable_fault_diagnostics(event)
+_diagnostics.mark('simulator_starting')
 app=AppLauncher(args).app
 event('simulator_initialized')
 
 import gymnasium as gym
 import torch
+_diagnostics.torch=torch
 from pxr import Usd,UsdGeom,UsdPhysics
 import omni.usd
 from isaaclab.managers import RewardTermCfg
@@ -141,6 +146,7 @@ class StopPilot(Exception): pass
 class PilotRunner(OnPolicyRunner):
     def log(self,locs,**kwargs):
         self.completed=locs['it']-10500+1
+        _diagnostics.heartbeat('ppo_update',completed_updates=self.completed)
         self.current_learning_iteration=10500+self.completed
         env._feet_safety_scale=min(1.0,self.completed/100.0)
         self.tot_timesteps+=self.num_steps_per_env*self.env.num_envs
@@ -183,6 +189,7 @@ def evaluate(label):
     try:
         for speed in [2.5,2.85,3.25]:
             if time.time()>args.worker_deadline-140: raise RuntimeError('Insufficient deadline reserve for evaluation')
+            _diagnostics.mark('evaluation_speed_begin',phase=label,command_mps=speed)
             torch.manual_seed(4242)
             env.seed(4242)
             observation,_=wrapped.reset()
@@ -192,6 +199,7 @@ def evaluate(label):
             dt=env.step_dt
             # Eight-second ramp plus ten-second measurement; flat-terrain scene is unchanged.
             for i in range(round(18/dt)):
+                _diagnostics.heartbeat('evaluation_progress',phase=label,command_mps=speed,control_step=i,simulation_seconds=i*dt)
                 target=speed*min(1.0,(i*dt)/8.0)
                 command.vel_command_b[:]=0
                 command.vel_command_b[:,0]=target
@@ -233,10 +241,12 @@ def evaluate(label):
             event('evaluation_completed',**row)
     finally:
         env.event_manager._mode_term_cfgs['interval']=saved_events
+        _diagnostics.mark('evaluation_scope_exit',phase=label)
     return results
 
 try:
     evaluate('baseline10500')
+    _diagnostics.mark('baseline_all_speeds_completed')
     # Reset seed/RNG and command state after evaluation before the real PPO trial.
     torch.manual_seed(42); env.seed(42); wrapped.reset()
     command=env.command_manager.get_term('base_velocity')
@@ -258,5 +268,6 @@ try:
     (OUT/'completion.json').write_text(json.dumps(completion,indent=2))
     event('pilot_completed',**completion)
 finally:
+    _diagnostics.mark('simulator_closing')
     raw.close()
     app.close()
