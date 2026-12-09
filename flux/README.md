@@ -36,13 +36,14 @@ Contact statistics are sampled at the control step (nominally 10 ms), not at
 MuJoCo's earlier 1 ms diagnostic rate, and can miss brief impacts. Survivor
 counts are reported alongside survivor-conditioned speed/posture statistics.
 
-## Current personal-storage entrypoint (configuration prepared, not GPU-validated)
+## Current-interpreter personal-storage candidate (not GPU-validated)
 
-Use the repository root consistently for installation and entrypoint selection:
+Keep the clone-directory prefix in the start command. Optional platform entry
+metadata is separate from the actual script path:
 
-- Proposed Flux `mainWorkDir`: `runfoot`.
-- Proposed `mainCodeUri`: `runfoot/train_feet10500.py`.
-- Proposed `mainCodeName`: `train_feet10500.py`.
+- Proposed Flux `mainWorkDir`, `mainCodeUri`, `mainCodeName`: all empty.
+- Platform readback is mandatory: retaining `mainCodeUri` caused the server to
+  fill an empty `mainWorkDir` with `runfoot` in the previous draft.
 - `personalDataPath`: `/personal`, only on the user's selected mount-capable resource.
 - Command: `gm-run runfoot/train_feet10500.py --expected-commit COMMIT --task-id TASK_ID --num-envs 4096`.
 
@@ -50,6 +51,20 @@ The root launcher resolves the personal bootstrap by its own absolute location;
 it does not depend on Python's current working directory. The task's startup
 command still follows Flux's documented clone-directory prefix. Its actual
 `gm-run` behavior remains a worker-side check, not a CPU-test claim.
+
+The root script first emits `root_entry_started`; bootstrap then emits
+`bootstrap_python_entered` with only Python version, interpreter and local paths.
+These happen before argument parsing, input access and output-directory creation.
+Missing input, output-permission errors, source mismatches and archive failures
+produce flushed stdout diagnostics with their startup phase, even if no output
+directory can be written. Environment variables and credentials are not dumped.
+
+The training child uses `sys.executable -u`, inheriting the interpreter selected
+by `gm-run`, plus explicit source paths. It no longer searches three assumed
+`python.sh` locations or switches to a potentially different Python environment.
+There is no interpreter fallback, dependency installation, retry or downscale.
+The selected image must already support Isaac Lab 2.0 / Isaac Sim 4.5. This is
+an unverified worker hypothesis, not a claim that this image or Flux startup works.
 
 Root `setup.py` explicitly discovers only `limx_rl_forge` and bundled `rsl_rl`.
 It imports no simulator, declares no automatic runtime dependency installation,
@@ -65,11 +80,16 @@ checkpoint are never overwritten. File writes are closed for platform writeback;
 successful local writes alone do not prove remote persistence.
 
 `python flux/test_startup_packaging.py` checks CPU packaging and launcher paths.
+`python flux/test_personal_startup.py` injects mount/output/source/archive faults
+and launches tiny CPU-only stand-in children to verify interpreter selection,
+exit handling and completion checks; it never imports Isaac or runs training.
 Use offline `--no-build-isolation --no-deps` when testing installation; do not
 resolve or upgrade the GPU environment as part of a packaging check.
 
-This prepares a future task configuration only. It does not change task640's
+This prepares a future task configuration only. It does not change task659's
 historical configuration, start/restart compute, or establish why that task failed.
+Task659 already failed with empty optional entry metadata; that change alone was
+not a fix. Its execution commit must remain attributed to its original revision.
 
 ## Legacy Git-shard delivery (not the current personal-storage task)
 
