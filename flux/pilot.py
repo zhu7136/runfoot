@@ -261,7 +261,7 @@ try:
     # Reset seed/RNG and command state after evaluation before the real PPO trial.
     torch.manual_seed(42); env.seed(42); wrapped.reset()
     command=env.command_manager.get_term('base_velocity')
-    command.reset()
+    command.reset(torch.arange(args.num_envs,device=env.device))
     runner.train_deadline=min(time.time()+1500,args.worker_deadline-300)
     if runner.train_deadline-time.time()<90: raise RuntimeError('No meaningful training time left after preflight')
     event('training_started',num_envs=args.num_envs,max_updates=500,soft_deadline=runner.train_deadline)
